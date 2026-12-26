@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Desc — توثيق المعاينات البيئية</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; background: #0f172a; color: #f8fafc; padding: 14px; }
+    .card { max-width: 540px; margin: auto; background: #1e293b; border-radius: 14px; padding: 14px; display: grid; gap: 10px; }
+    input, button { width: 100%; padding: 11px; border-radius: 10px; border: 0; font-size: 15px; box-sizing: border-box; }
+    input { background: #0f172a; color: #fff; border: 1px solid #334155; }
+    button { background: #16a34a; color: #fff; font-weight: 700; cursor: pointer; }
+    button.secondary { background: #2563eb; }
+    video, canvas, img { width: 100%; border-radius: 10px; background: #000; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .meta { font-size: 13px; color: #cbd5e1; background: #0f172a; padding: 10px; border-radius: 10px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2 style="margin:0">Desc — معاينة ميدانية</h2>
+    <input id="dept" value="قسم البيئة" placeholder="اسم القسم أو المصلحة" />
+    <input id="note" placeholder="ملاحظة سريعة للمعاينة..." />
+    <div class="row">
+      <button class="secondary" onclick="startCamera()">تشغيل الكاميرا</button>
+      <button onclick="captureAndStamp()">التقاط وطبع</button>
+    </div>
+    <video id="video" autoplay playsinline></video>
+    <canvas id="canvas" style="display:none"></canvas>
+    <img id="preview" alt="الصورة المطبوعة" style="display:none" />
+    <div id="status" class="meta">GPS: جاري التحديد... | الطقس: --</div>
+    <div class="row">
+      <button class="secondary" onclick="exportCSV()">تصدير Excel (CSV)</button>
+      <button class="secondary" onclick="exportPPTXSlides()">تصدير عرض (HTML/PPT)</button>
+    </div>
+  </div>
+
+  <script>
+    let coords = { lat: null, lon: null };
+    let weatherText = "غير متاح";
+    const records = [];
+
+    navigator.geolocation?.getCurrentPosition(async (pos) => {
+      coords.lat = pos.coords.latitude;
+      coords.lon = pos.coords.longitude;
+      try {
+        const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${coords.lat}&longitude=${coords.lon}&current=temperature_2m,wind_speed_10m`);
+        const j = await r.json();
+        const c = j.current;
+        weatherText = `${c.temperature_2m}°C، رياح ${c.wind_speed_10m} km/h`;
+      } catch {}
+      updateStatus();
+    }, () => updateStatus(), { enableHighAccuracy: true });
+
+    function updateStatus() {
+      const gps = coords.lat ? `${coords.lat.toFixed(5)}, ${coords.lon.toFixed(5)}` : "غير متوفر";
+      document.getElementById("status").textContent = `GPS: ${gps} | الطقس: ${weatherText}`;
+    }
+
+    async function startCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+        document.getElementById("video").srcObject = stream;
+      } catch (e) {
+        alert("تعذر تشغيل الكاميرا: تأكد من إعطاء الصلاحية للمتصفح.");
+      }
+    }
+
+    function captureAndStamp() {
+      const video = document.getElementById("video");
+      const canvas = document.getElementById("canvas");
+      if (!video.videoWidth) return alert("شغّل الكاميرا أولاً");
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(video, 0, 0);
+
+      const dept = document.getElementById("dept").value || "قسم البيئة";
+      const note = document.getElementById("note").value || "";
+      const time = new Date().toLocaleString("fr-MA");
+      const gps = coords.lat ? `${coords.lat.toFixed(5)}, ${coords.lon.toFixed(5)}` : "GPS غير متوفر";
+
+      const pad = canvas.width * 0.03;
+      const boxH = canvas.height * 0.17;
+      ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+      ctx.fillRect(pad, canvas.height - boxH - pad, canvas.width - pad * 2, boxH);
+
+      ctx.fillStyle = "#fff";
+      ctx.font = `bold ${Math.max(20, Math.round(canvas.width * 0.03))}px sans-serif`;
+      const y0 = canvas.height - boxH - pad + Math.round(canvas.width * 0.036);
+      ctx.fillText(`Desc | ${dept} — ${time}`, pad + 18, y0);
+      ctx.fillText(`GPS: ${gps} | الطقس: ${weatherText}`, pad + 18, y0 + Math.round(canvas.width * 0.038));
+      if (note) ctx.fillText(`ملاحظة: ${note}`, pad + 18, y0 + Math.round(canvas.width * 0.076));
+
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
+      const img = document.getElementById("preview");
+      img.src = dataUrl;
+      img.style.display = "block";
+
+      records.push({ dept, time, gps, weatherText, note, dataUrl });
+    }
+
+    function exportCSV() {
+      if (!records.length) return alert("التقط صورة أولاً");
+      const rows = ["المشروع,القسم,التاريخ والوقت,GPS,الطقس,الملاحظة", ...records.map(r =>
+        ["Desc", r.dept, r.time, r.gps, r.weatherText, r.note].map(v => `"${String(v).replace(/"/g,'""')}"`).join(",")
+      )];
+      const blob = new Blob(["\uFEFF" + rows.join("\n")], { type: "text/csv;charset=utf-8;" });
+      downloadBlob(blob, "desc_rapport.csv");
+    }
+
+    function exportPPTXSlides() {
+      if (!records.length) return alert("التقط صورة أولاً");
+      const slides = records.map((r, i) => `
+        <section style="page-break-after:always;padding:20px;font-family:sans-serif">
+          <h3>Desc — معاينة #${i + 1} — ${r.dept}</h3>
+          <p>${r.time} | GPS: ${r.gps} | الطقس: ${r.weatherText}</p>
+          <p>${r.note}</p>
+          <img src="${r.dataUrl}" style="max-width:100%;max-height:70vh" />
+        </section>`).join("");
+      const blob = new Blob([`<html><body dir="rtl">${slides}</body></html>`], { type: "text/html;charset=utf-8;" });
+      downloadBlob(blob, "desc_presentation.html");
+    }
+
+    function downloadBlob(blob, name) {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      a.click();
+    }
+  </script>
+</body>
+</html>
