@@ -282,4 +282,16 @@
 </html>
 <link rel="manifest" href="manifest.json" />
 <meta name="theme-color" content="#15803d" />
+<!-- داخل <head> -->
+<link rel="manifest" href="manifest.json" />
+<meta name="theme-color" content="#15803d" />
+
+<!-- قبل </body> -->
+<script>
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("/Desc/sw.js").catch(() => {});
+    });
+  }
+</script>
 
